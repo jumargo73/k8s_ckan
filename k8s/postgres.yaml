@@ -1,0 +1,100 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: postgres-pv
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: "/var/local/postgres-db" # La ruta que verificamos en el nodo de Kind
+    type: DirectoryOrCreate  # directorio en el nodo
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-pvc
+  namespace: ckan # Asegúrate de que este sea tu namespace
+spec:
+  storageClassName: "" # Obliga a usar el PV de arriba
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: ckan
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:16
+        imagePullPolicy: IfNotPresent 
+        args: 
+          - "-c"
+          - "shared_buffers=64MB"
+          - "-c"
+          - "max_connections=20"
+
+        ports:
+        - containerPort: 5432
+
+        env:
+        - name: POSTGRES_DB
+          value: ckan_default
+        - name: POSTGRES_USER
+          value: ckan_default
+        - name: POSTGRES_PASSWORD
+          value: car2986       
+        - name: POSTGRES_SHARED_BUFFERS
+          value: "128MB"  
+          
+        volumeMounts:
+            - name: pg-data-volume 
+              mountPath: /var/lib/postgresql/data
+              subPath: data
+                
+
+        # 🔥 importante para estabilidad
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+            
+      volumes:
+        - name: pg-data-volume
+          persistentVolumeClaim:
+            claimName: postgres-pvc        
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: ckan
+spec:
+  selector:
+    app: postgres
+  type: ClusterIP  
+  ports:
+    - port: 5432
+      targetPort: 5432

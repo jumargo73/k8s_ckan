@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: redis-pv
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: "/var/local/redis-storage" # La ruta que verificamos en el nodo de Kind
+    type: DirectoryOrCreate  # directorio en el nodo
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-pvc
+  namespace: ckan # Asegúrate de que este sea tu namespace
+spec:
+  storageClassName: "" # Obliga a usar el PV de arriba
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---      
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: ckan
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+      - name: redis
+        image: redis:6.2-alpine
+        ports:
+        - containerPort: 6379
+        volumeMounts:
+            - name: redis-data-volume 
+              mountPath: /data
+              subPath: data
+        resources:
+          limits:
+            memory: "256Mi"
+            cpu: "100m"
+      volumes:
+        - name: redis-data-volume
+          persistentVolumeClaim:
+            claimName: redis-pvc      
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: ckan
+spec:
+  selector:
+    app: redis
+  ports:
+  - port: 6379

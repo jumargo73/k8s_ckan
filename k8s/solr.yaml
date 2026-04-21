@@ -1,0 +1,79 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: solr-pv
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: "/var/local/solr-storage" # La ruta que verificamos en el nodo de Kind
+    type: DirectoryOrCreate  # directorio en el nodo
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: solr-pvc
+  namespace: ckan # Asegúrate de que este sea tu namespace
+spec:
+  storageClassName: "" # Obliga a usar el PV de arriba
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: solr
+  namespace: ckan
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: solr
+  template:
+    metadata:
+      labels:
+        app: solr
+    spec:
+      containers:
+      - name: solr
+        image: ckan/ckan-solr:2.9-solr8 # Imagen oficial con el esquema de CKAN
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8983
+        env:
+        - name: SOLR_JAVA_MEM
+          value: "-Xms256m -Xmx512m" # <--- LIMITAMOS JAVA PARA TU PC
+        volumeMounts:
+            - name: solr-data-volume 
+              mountPath: /var/solr
+              subPath: solr
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi" # Margen para el contenedor
+            cpu: "500m"
+      volumes:
+        - name: solr-data-volume
+          persistentVolumeClaim:
+            claimName: solr-pvc       
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: solr
+  namespace: ckan
+spec:
+  selector:
+    app: solr
+  ports:
+  - port: 8983
+

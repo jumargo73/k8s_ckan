@@ -1,0 +1,8 @@
+README.md
+setup.py
+ckanext-ckanplugin.egg-info/PKG-INFO
+ckanext-ckanplugin.egg-info/SOURCES.txt
+ckanext-ckanplugin.egg-info/dependency_links.txt
+ckanext-ckanplugin.egg-info/entry_points.txt
+ckanext-ckanplugin.egg-info/not-zip-safe
+ckanext-ckanplugin.egg-info/top_level.txt

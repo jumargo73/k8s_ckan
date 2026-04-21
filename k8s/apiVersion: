@@ -1,0 +1,23 @@
+kind: Deployment metadata: name: datapusher namespace: ckan spec: replicas: 1 selector: matchLabels: app: 
+      datapusher
+  template:
+    metadata:
+      labels:
+        app: datapusher
+    spec:
+      containers:
+      - name: datapusher
+        image: ckan/datapusher:latest
+        ports:
+        - containerPort: 8800
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: datapusher
+  namespace: ckan
+spec:
+  selector:
+    app: datapusher
+  ports:
+    - port: 8800

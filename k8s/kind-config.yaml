@@ -1,0 +1,18 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+- role: control-plane
+  extraMounts:
+  # ESTA ES LA MAGIA: Conecta tu carpeta real con el "Nodo"  
+  # 1. Archivos CSV/PDF (FileStore de CKAN)
+  - hostPath: /srv/docker_ckan/storage
+    containerPath: /mnt/ckan-storage
+  # 2. Base de Datos (PostgreSQL) - ¡VITAL!
+  - hostPath: /srv/docker_ckan/postgres-data
+    containerPath: /mnt/postgres-db
+  # 3. Tu Configuración (ckan.ini)
+  - hostPath: /srv/docker_ckan/docker/config
+    containerPath: /mnt/config-host
+  # 4. Ckan_Core  
+  - hostPath: /srv/docker_ckan/docker/src/ckanext-ckanplugin
+    containerPath: /mnt/plugin-host

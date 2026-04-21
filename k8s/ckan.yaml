@@ -1,0 +1,118 @@
+# 1. DEFINICIÓN DE LOS VOLÚMENES FÍSICOS (PV)
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: ckan-storage-pv
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: "/var/local/ckan-storage/"
+
+# 2. SOLICITUDES DE ALMACENAMIENTO (PVC)
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ckan-storage-pvc
+  namespace: ckan
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---  
+    
+# 3. DEPLOYMENT
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ckan
+  namespace: ckan
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ckan
+  template:
+    metadata:
+      labels:
+        app: ckan
+    spec:
+      securityContext:
+        runAsUser: 0 
+      containers:
+      - name: ckan
+        image: mi-ckan:2.11
+        imagePullPolicy: IfNotPresent     
+        command: ["/bin/sh", "-c", "ckan run"]    
+        ports:
+        - containerPort: 5000
+        volumeMounts:           
+            - name: storage-data
+              mountPath: /var/lib/ckan                         
+        env:
+        - name: CKAN_UWSGI_PROCESSES
+          value: "1"
+        - name: CKAN_SITE_URL
+          value: "http://ckan:5000"
+        - name: CKAN_SQLALCHEMY_URL
+          value: "postgresql://ckan_default:car2986@postgres:5432/ckan_default"
+        - name: CKAN_REDIS_URL
+          value: "redis://redis:6379/0"
+        - name: CKAN_DATAPUSHER_URL
+          value: "http://datapusher:8800"
+        - name: CKAN_SOLR_URL
+          value: "http://solr:8983/solr/ckan"
+        - name: CKAN_DEBUG
+          value: "false"  
+        resources:
+          requests:
+            cpu: "500m"
+            memory: "1Gi"
+          limits:
+            cpu: "1"        # 1 CPU completo para que no sea lento
+            memory: "3Gi"   # <--- Aumenta esto a 2Gi o al menos 1.5Gi
+      volumes:
+        - name: storage-data
+          persistentVolumeClaim:
+            claimName: ckan-storage-pvc
+        
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ckan
+  namespace: ckan
+spec:
+  selector:
+    app: ckan
+  ports:
+    - port: 80
+      targetPort: 5000
+      protocol: TCP
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ckan-ingress
+  namespace: ckan
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: ckan.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: ckan
+            port:
+              number: 80
