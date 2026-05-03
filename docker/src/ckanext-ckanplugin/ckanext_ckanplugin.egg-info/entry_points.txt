@@ -1,8 +1,0 @@
-[ckan.plugins]
-FixDateFormatPlugin = ckanext.ckanplugin.pluginFixDateFormatPlugin:FixDateFormatPlugin
-Odata_Api = ckanext.ckanplugin.pluginOdata:ApiODataPluginView
-PowerBI = ckanext.ckanplugin.pluginAPI:DataJson
-SelloExcelenciaView_to_resource = ckanext.ckanplugin.pluginDatasetResource:SelloExcelenciaView
-csv_to_geojson_api = ckanext.ckanplugin.plugin:CSVtoGeoJSONApiPlugin
-csv_to_geojson_dataset_resource = ckanext.ckanplugin.pluginDatasetResource:CSVtoGeoJSONDatasetResourcePlugin
-shp_to_geojson = ckanext.ckanplugin.pluginZip_Shp_To_Geojson:ApiZipShpToGeojsonView

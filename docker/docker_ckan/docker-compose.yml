@@ -1,0 +1,47 @@
+networks:
+  ckan-hijo-net:
+    name: ckan-hijo-net
+    driver: bridge 
+    external: true
+
+volumes:
+  ckan_storage:
+  pip_cache:
+  site_packages:    
+    
+services:   
+  ckan:
+    image: CKAN/ckan:2.11.4    
+    environment:
+      - CKAN_SITE_ID
+      - CKAN_SECRET_KEY
+      - CKAN_SITE_URL
+      - CKAN_SQLALCHEMY_URL
+      - CKAN_DATASTORE_WRITE_URL
+      - CKAN_DATASTORE_READ_URL
+      - CKAN_BEAKER__SESSION__SECRET
+      - CKAN_API_TOKEN__JWT__ENCODE__SECRET
+      - CKAN_API_TOKEN__JWT__DECODE__SECRET
+      - CKAN_SOLR_URL
+      - CKAN_REDIS_URL
+      - CKAN_DATAPUSHER_URL
+      - CKAN__DATAPUSHER__CALLBACK_URL_BASE
+      - CKAN__PLUGINS
+      - DATAPUSHER_API_TOKEN
+    env_file:
+      - .env       
+    ports:
+      - "5000:5000"
+    volumes:
+      - ckan_storage:/var/lib/ckan
+      - pip_cache:/root/.cache/pip
+      - site_packages:/usr/lib/python3.10/site-packages
+    restart: unless-stopped  
+    networks:
+      - ckan-hijo-net      
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:5000/api/3/action/status_show"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 60s    

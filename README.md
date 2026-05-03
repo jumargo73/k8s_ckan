@@ -1,3 +1,113 @@
+implementacion
+
+Destro del servidor en nuestro caso se hizo sobre Ubunto 24.4 nos ubicamos en la carpera /srv
+ 
+Bajamos la APP desde GitHup
+git clone https://github.com/jumargo73/k8s_ckan.git
+
+cd /srv/k8s_ckan/docker/ 
+
+creando las imagenes  	
+
+docker build -t CKAN/postgres:15  -f docker_postgres/postgres-image/Dockerfile docker_postgres/postgres-image 
+docker build -t CKAN/redis:7 -f docker_redis/redis-image/Dockerfile docker_redis/redis-image 
+docker build -t CKAN/ckan-solr:2.10-solr9 -f docker_solr/solr_image/Dockerfile docker_solr/solr_image 
+docker build -t ckan/ckan-base-datapusher:0.0.21 -f docker_datapusher/datapusher_images/Dockerfile docker_datapusher/datapusher_images
+docker build -t CKAN/ckan:2.11.4 -f docker_ckan/ckan_image/Dockerfile docker_ckan/ckan_image
+docker build -t CKAN/harvest:2.11.4 -f docker_harvest/harvest_image/Dockerfile docker_harvest/harvest_image
+
+Si estamos trabajando con docker 
+
+Subimos el contenedor de la BD
+
+cd /srv/k8s_ckan/docker/docker_postgres
+docker compose up -d 
+
+Contenedor de la APP
+cd /srv/k8s_ckan/docker
+docker compose up -d 
+
+Docker ps -a (visualizacion del sistema) 
+
+ Todos los contenedores deben mostrar Up (healthy)
+
+en el contenedor creamos el core de ckan
+docker exec -u solr -it docker-solr-1 solr create_core -c ckan
+
+Creamos del core para harvest
+docker exec -u root -it docker-solr-1 mkdir -p /var/solr/data/ckan_harvest
+docker exec -u root -it docker-solr-1 cp -r /var/solr/data/ckan/conf /var/solr/data/ckan_harvest/
+docker exec -u root -it docker-solr-1 bash -c "echo 'name=ckan_harvest' > /var/solr/data/ckan_harvest/core.properties"
+docker exec -u root -it docker-solr-1 chown -R solr:solr /var/solr/data/ckan_harvest
+docker restart docker-solr-1
+docker exec -it docker-solr-1 curl "http://localhost:8983/solr/admin/cores?action=STATUS&core=ckan_harvest"
+
+
+
+comandos basicos
+Copiar un archivo al contenedor (ejemplo ckan)
+docker cp <path_origen> <container_name>:< path_destino>
+
+
+
+validaciones (antes de cargar la pagina)
+
+Mirar si el usuario federacion_api existe usado para el servicio de datapusher
+
+docker exec -it docker-ckan-1 ckan -c /srv/app/ckan.ini user list
+
+
+si no existe federacion_api
+# Creamos el usuario (si existe, el '|| true' evita que el script se detenga)
+ckan -c /srv/app/ckan.ini sysadmin add federacion_api email=admin@ejemplo.com password=temporal_pass || true
+
+# Asociamos el Rol de superusuario (si existe, rol '|| true' evita que el script se detenga)
+ckan -c /srv/app/ckan.ini sysadmin add federacion_api || true
+
+eso generara un valor token la cual lo agregas a la variable  DATAPUSHER_API_TOKEN
+
+
+validar si se crearon las BD cuando sube el contenedor de postgress
+ docker exec -it docker_postgres-db-1 psql -U postgres
+
+\l  Visualizar BD 
+\c  ckan_default 
+\dt (visualizar las BD)
+\q para salir de BD 
+
+En caso de no aparecer las tablas se ejecuta los siguientes comandos
+docker exec -it docker-ckan-1 ckan -c /srv/app/ckan.ini db init
+docker exec -it docker-ckan-1 ckan -c /srv/app/ckan.ini db upgrade
+docker exec -it docker-ckan-1 /srv/app/bin/python3 /srv/app/config/ckanpluginmigrate.py
+
+Resultado esperado
+
+Validar Servicios
+docker exec -it docker-ckan-1 wget --spider -S http://docker-solr-1:8983/solr/admin/ping
+docker exec -it docker-ckan-1 wget --spider -S http://docker-datapusher-1:8800
+
+HTTP request sent, awaiting response...
+  HTTP/1.1 200 OK
+
+si sale en el solr este error 
+HTTP request sent, awaiting response...
+  HTTP/1.1 404 Not Found
+  Content-Security-Policy: default-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'self'; font-src 'self'; frame-ancestors 'none'; img-src 'self' data:; media-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self';
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  X-XSS-Protection: 1; mode=block
+  Cache-Control: must-revalidate,no-cache,no-store
+  Last-Modified: Fri, 18 Jul 2025 21:16:51 GMT
+  Content-Type: text/html
+  Accept-Ranges: bytes
+  Content-Length: 96
+Remote file does not exist -- broken link!!!
+
+Es que no se creo el core
+docker exec -it docker-solr-1 solr create_core -c ckan
+
+
+Montando en Kibernate
 #Borra el clúster actual:
 kind delete cluster --name ckan-dev
 #Crea las carpetas físicas en tu PC (si no existen):
@@ -10,25 +120,31 @@ sudo chmod -R 777 /srv/docker_ckan
 sudo chown -R 898:898 /srv/docker_ckan/mis-datos/solr
 
 #Crea el clúster con la config de Kind:
-kind create cluster --name ckan-dev --config kind-config.yaml
+kind create cluster --name ckan-cluster --config kind-config.yaml
 #Verifica el puente antes de seguir:
 docker exec -it ckan-dev-control-plane ls -ld /mnt/postgres-db
+
+
+datos importantes (manejando varios cluster)
+Cómo manejar múltiples clústeres
+kubectl config get-contexts
+
+Cambiar al otro clúster:
+kubectl config use-context nombre-del-otro-contexto
+
+Confirmar el cambio:
+kubectl cluster-info
 
 #crear un namespace
 kubectl create namespace ckan
 
-#se descargan las imagenes 
-docker pull postgres:16
-docker pull ckan/ckan-solr:2.9-solr8
-docker pull redis:6.2-alpine
-docker pull ckan/ckan-base-datapusher:0.0.21
-
 #se carga la Nodo las imagenes descargadas
-kind load docker-image postgres:16 --name ckan-dev
-kind load docker-image ckan/ckan-solr:2.9-solr8 --name ckan-dev
-kind load docker-image redis:6.2-alpine --name ckan-dev
-kind load docker-image ckan/ckan-base-datapusher:0.0.21 --name ckan-dev
-kind load docker-image ckan:2.11 --name ckan-dev
+kind load docker-image CKAN/ckan-solr:2.10-solr9 --name ckan-cluster
+kind load docker-image CKAN/ckan:2.11.4 --name ckan-cluster
+kind load docker-image CKAN/harvest:2.11.4 --name ckan-cluster
+kind load docker-image CKAN/postgres:15 --name ckan-cluster
+kind load docker-image CKAN/redis:7 --name ckan-cluster
+kind load docker-image ckan/ckan-base-datapusher:0.0.21 --name ckan-cluster
 
 #se despliega el contenedor
 kubectl apply -f k8s/postgres.yaml
@@ -100,13 +216,19 @@ kubectl exec -it ckan-8498874cd5-r4g7c -n ckan -- curl -I http://datapusher:8800
 
 	
 #reiniciar el contenedor si  no existe cambios en el yaml
-kubectl delete deployment postgres -n ckan	
+kubectl delete deployment postgres -n ckan	(crear uno nuevo)
 
-#bajar el contenedor
+#bajar el contenedor (ideal)
 scale deployment postgres --replicas=0 -n ckan
 
 #subir el contenedor
-scale deployment postgres --replicas=0 -n ckan
+scale deployment postgres --replicas=1 -n ckan
+
+#bajar el namespace
+kubectl scale deployments --all --replicas=0 -n ckan
+
+#subir el namespace
+kubectl scale deployments --all --replicas=1 -n ckan
 	
 #baja el nodo
 docker stop ckan-dev-control-plane
