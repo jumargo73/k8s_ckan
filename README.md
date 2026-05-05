@@ -107,8 +107,8 @@ docker compose -f docker_harvest/docker-compose.yml up -d
 ```bash
 cd /srv/k8s_ckan/docker
 
-docker compose -f docker-compose-ckan.yml up -d
-docker compose -f docker-compose-harvert.yml up -d
+docker compose -f docker_ckan/docker-compose.yml up -d
+docker compose -f docker_harvest/docker-compose.yml up -d
 ```
 
 ## Verificar Contenedores
