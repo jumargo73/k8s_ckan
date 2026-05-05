@@ -29,8 +29,9 @@ docker compose up -d
 
 Docker ps -a (visualizacion del sistema) 
 
- Todos los contenedores deben mostrar Up (healthy)
+Todos los contenedores deben mostrar Up (healthy)
 
+configurando cores
 en el contenedor creamos el core de ckan
 docker exec -u solr -it docker-solr-1 solr create_core -c ckan
 
@@ -43,28 +44,60 @@ docker restart docker-solr-1
 docker exec -it docker-solr-1 curl "http://localhost:8983/solr/admin/cores?action=STATUS&core=ckan_harvest"
 
 
-
 comandos basicos
 Copiar un archivo al contenedor (ejemplo ckan)
 docker cp <path_origen> <container_name>:< path_destino>
 
-
+docker exec -it docker_postgres-ckan-1 psql -U postgres
 
 validaciones (antes de cargar la pagina)
+docker exec -it docker_postgres-ckan-1 psql -U postgres
+\l muestra las BD creadas
 
-Mirar si el usuario federacion_api existe usado para el servicio de datapusher
+Si no aparecen las BD de ckan_default y datastore_default
 
+docker exec -it docker_postgres-ckan-1 sql -U postgres -c "CREATE USER ckan_default WITH PASSWORD 'car2986';"
+docker exec -it docker_postgres-ckan-1 psql -U postgres -c "CREATE DATABASE ckan_default OWNER ckan_default;"
+docker exec -it docker_postgres-ckan-1 psql -U postgres -c "GRANT ALL PRIVILEGES ON DATABASE ckan_default TO ckan_default;"
+docker exec -it docker_postgres-ckan-1 psql -U postgres -c "CREATE USER datastore_default WITH PASSWORD 'car2986';"
+docker exec -it docker_postgres-ckan-1 psql -U postgres -c "CREATE DATABASE datastore_default OWNER ckan_default ENCODING 'UTF8';"
+
+si aparece las BD ckan_default y datastore_default
+
+\c ckan_default
+\dt desplegar las tablas 
+\q salir del motor
+ 
+si no sale tablas debemos inicializar
+docker exec -it docker-ckan-1 ckan -c /srv/app/ckan.ini db init
+docker exec -it docker-ckan-1 ckan -c /srv/app/ckan.ini db upgrade
+
+Migracion de la extension personalizada
+docker exec -it docker-ckan-1 /srv/app/bin/python3 /srv/app/config/ckanpluginmigrate.py 
+
+configurar permisos datapusher
+docker exec -u root -it docker-ckan-1 ckan -c /srv/app/ckan.ini datastore set-permissions > ds.sql
+docker cp ds.sql docker_postgres-ckan-1:/ds.sql
+docker exec -it docker_postgres-ckan-1 psql -U ckan_default -d datastore_default -f /ds.sql
+
+
+Mirar si el usuario federacion_api existe que se usa para el servicio de datapusher
 docker exec -it docker-ckan-1 ckan -c /srv/app/ckan.ini user list
-
 
 si no existe federacion_api
 # Creamos el usuario (si existe, el '|| true' evita que el script se detenga)
-ckan -c /srv/app/ckan.ini sysadmin add federacion_api email=admin@ejemplo.com password=temporal_pass || true
+docker exec -it docker-ckan-1 ckan -c /srv/app/ckan.ini sysadmin add <name> email=<e-mail> password=<clave> 
+<name> nombre del usuario
+<e-mail> correo asociado al usuario
+<clave> =password
 
 # Asociamos el Rol de superusuario (si existe, rol '|| true' evita que el script se detenga)
-ckan -c /srv/app/ckan.ini sysadmin add federacion_api || true
+docker exec -it docker-ckan-1  ckan -c /srv/app/ckan.ini sysadmin add <name> 
 
-eso generara un valor token la cual lo agregas a la variable  DATAPUSHER_API_TOKEN
+
+docker exec -it docker-ckan-1 ckan -c /srv/app/ckan.ini user token add <name_user> datapusher
+
+eso generara un valor token la cual lo agregas a la variable  DATAPUSHER_API_TOKEN  ubucado en el archivo .env
 
 
 validar si se crearon las BD cuando sube el contenedor de postgress
@@ -75,10 +108,6 @@ validar si se crearon las BD cuando sube el contenedor de postgress
 \dt (visualizar las BD)
 \q para salir de BD 
 
-En caso de no aparecer las tablas se ejecuta los siguientes comandos
-docker exec -it docker-ckan-1 ckan -c /srv/app/ckan.ini db init
-docker exec -it docker-ckan-1 ckan -c /srv/app/ckan.ini db upgrade
-docker exec -it docker-ckan-1 /srv/app/bin/python3 /srv/app/config/ckanpluginmigrate.py
 
 Resultado esperado
 
@@ -106,8 +135,41 @@ Remote file does not exist -- broken link!!!
 Es que no se creo el core
 docker exec -it docker-solr-1 solr create_core -c ckan
 
-
 Montando en Kibernate
+
+#Crea el clúster con la config de Kind:
+kind create cluster --name ckan-cluster --config kind-config.yaml
+
+#crear un namespace
+kubectl create namespace ckan
+
+# Conectamos la BD de docker donde esta la BD al Nodo de Kubernate
+docker network connect kind docker_postgres-db-1
+
+
+#se carga la Nodo las imagenes descargadas
+kind load docker-image CKAN/ckan-solr:2.10-solr9 --name ckan-cluster
+kind load docker-image CKAN/ckan:2.11.4 --name ckan-cluster
+kind load docker-image CKAN/harvest:2.11.4 --name ckan-cluster
+kind load docker-image CKAN/postgres:15 --name ckan-cluster
+kind load docker-image CKAN/redis:7 --name ckan-cluster
+kind load docker-image ckan/ckan-base-datapusher:0.0.21 --name ckan-cluster
+
+
+#se despliega el contenedor
+kubectl apply -f k8s/ckan_app.yaml
+
+#Validamos la IP que Kubernate le asigno
+docker inspect docker_postgres-db-1 | grep -A 10 "kind"
+
+y se la asignamos en la linea 
+endpoints:
+  - addresses:
+      - "172.18.0.3" # <-- Coloca aquí la IP de tu PC en el archivo  postgres-external.yaml
+	  
+kubectl apply -f k8s/postgres-external.yaml
+
+
 #Borra el clúster actual:
 kind delete cluster --name ckan-dev
 #Crea las carpetas físicas en tu PC (si no existen):
@@ -135,27 +197,17 @@ kubectl config use-context nombre-del-otro-contexto
 Confirmar el cambio:
 kubectl cluster-info
 
-#crear un namespace
-kubectl create namespace ckan
 
-#se carga la Nodo las imagenes descargadas
-kind load docker-image CKAN/ckan-solr:2.10-solr9 --name ckan-cluster
-kind load docker-image CKAN/ckan:2.11.4 --name ckan-cluster
-kind load docker-image CKAN/harvest:2.11.4 --name ckan-cluster
-kind load docker-image CKAN/postgres:15 --name ckan-cluster
-kind load docker-image CKAN/redis:7 --name ckan-cluster
-kind load docker-image ckan/ckan-base-datapusher:0.0.21 --name ckan-cluster
+
+
 
 #se despliega el contenedor
-kubectl apply -f k8s/postgres.yaml
-kubectl apply -f k8s/solr.yaml
-kubectl apply -f k8s/redis.yaml
+kubectl apply -f k8s/postgres-external.yaml
+kubectl apply -f k8s/ckan_app.yaml
 
 #ver errores de un contenedor (ejemplo postgres
-kubectl logs -n ckan deployment/postgres
-kubectl logs -f -n ckan -l app=solr
-kubectl describe pod -l app=postgres -n ckan
-kubectl logs ckan-8498874cd5-r4g7c -n ckan --tail=50 -f
+kubectl logs -l app=ckan -n ckan --tail=1000
+kubectl describe pod -l app=ckan -n ckan
 
 
 #validar si esta corriendo
@@ -295,3 +347,40 @@ docker exec -it ckan-dev-control-plane chown -R 8983:8983 /var/local/solr-storag
 
 #validar consumo
 docker stats ckan-dev-control-plane
+
+
+Eliminar un deployment en un namespace en este caso ckan
+kubectl delete deployment ckan-harvest-fetch -n ckan
+kubectl delete deployment ckan-harvest-gather -n ckan
+kubectl delete deployment harvest -n ckan
+kubectl delete deployment harvest-worker -n ckan
+kubectl delete deployment  datapusher-local -n ckan
+
+
+#Inspecccionar Gateway Kubernate
+docker network inspect kind | grep Gateway
+
+
+#verify the network path:
+kubectl get endpointslice -n ckan
+
+
+#find the exact IP 
+docker inspect docker_postgres-db-1 | grep IPAddress
+
+
+#eliminar endpointslice
+kubectl delete endpointslice -n ckan -l kubernetes.io/service-name=postgres-external
+
+#alistar endpointslice
+kubectl get endpointslice -n ckan
+
+
+#borrar svc
+kubectl delete svc postgres-external -n ckan
+
+#reiniciar pod
+kubectl rollout restart deployment ckan -n ckan
+
+#ver nodo
+kubectl get nodes -o wide

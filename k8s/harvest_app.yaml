@@ -1,0 +1,181 @@
+# 1. DEFINICIÓN DE LOS VOLÚMENES FÍSICOS (PV)
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: harvest-storage-pv
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: "/var/local/ckan-storage/"
+
+# 2. SOLICITUDES DE ALMACENAMIENTO (PVC)
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: harvest-storage-pvc
+  namespace: ckan
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+      
+--- 
+# 3. DEPLOYMENT
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: harvest
+  namespace: ckan
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: harvest
+  template:
+    metadata:
+      labels:
+        app: harvest
+    spec:
+      securityContext:
+        runAsUser: 0 
+      containers:
+      - name: harvest
+        image: CKAN/harvest:2.11.4
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 5000
+        volumeMounts:           
+            - name: storage-data
+              mountPath: /var/lib/ckan                         
+        env:
+        - name: CKAN_SITE_URL
+          value: "http://harvest:5000"
+        - name: CKAN_SQLALCHEMY_URL
+          value: "postgresql://ckan_default:K8#v2$$mP9!Zq*5tX@docker_postgres-db-1:5432/ckan_default"
+        - name: CKAN_REDIS_URL
+          value: "redis://redis:6379/2"
+        - name: CKAN_SOLR_URL
+          value: "http://solr:8983/solr/ckan_harvest"
+        - name: CKAN_DEBUG
+          value: "false"  
+        resources:
+          requests:
+            cpu: "500m"
+            memory: "1Gi"
+          limits:
+            cpu: "1"        # 1 CPU completo para que no sea lento
+            memory: "3Gi"   # <--- Aumenta esto a 2Gi o al menos 1.5Gi
+      volumes:
+        - name: storage-data
+          persistentVolumeClaim:
+            claimName: harvest-storage-pvc
+        
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: harvest
+  namespace: ckan
+spec:
+  selector:
+    app: harvest
+  ports:
+    - port: 81
+      targetPort: 5000
+      protocol: TCP
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: harvest-ingress
+  namespace: ckan
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: harvest.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: harvest
+            port:
+              number: 81	              
+              
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ckan-harvest-gather
+  namespace: ckan
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: harvest-gather # <-- Esto soluciona el error de selector
+  template:
+    metadata:
+      labels:
+        app: harvest-gather # <-- Esto debe coincidir con el selector
+    spec:
+      containers:
+      - name: harvest-gather
+        image: CKAN/harvest:2.11.4
+        command: ["/bin/sh", "-c"]
+        args: ["ckan -c /srv/app/ckan.ini harvester gather-consumer"]
+        
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ckan-harvest-fetch
+  namespace: ckan
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: harvest-fetch # <-- Esto soluciona el error de selector
+  template:
+    metadata:
+      labels:
+        app: harvest-fetch # <-- Esto debe coincidir con el selector
+    spec:
+      containers:
+      - name: harvest-fetch
+        image: CKAN/harvest:2.11.4
+        command: ["/bin/sh", "-c"]
+        args: ["ckan -c /srv/app/ckan.ini harvester fetch-consumer"]
+        
+---
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: harvest-worker
+  namespace: ckan
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: harvest-worker
+  template:
+    metadata:
+      labels:
+        app: harvest-worker
+    spec:
+      containers:
+      - name: harvest-worker
+        image: CKAN/harvest:2.11.4
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/sh", "-c"]
+        args: ["ckan -c /srv/app/ckan.ini jobs worker"]
