@@ -69,6 +69,9 @@ RUN sed -i 's/\r$//' /srv/app/config/ckanpluginmigrate.py
 RUN chmod +x /srv/app/config/ckanpluginmigrate.py
 
 WORKDIR /srv/app
+
+COPY ./deployment  /srv/app/deployment
+COPY ./config/ckanpluginmigrate.py  /srv/app/ckanpluginmigrate.py
 COPY ckan.ini   /srv/app/
 
 # Crear el grupo ckan y añadir el usuario existente a él
@@ -86,8 +89,6 @@ RUN chown -R ckan:ckan /srv/app/src /srv/app/ckan.ini
 
 # Cambiar al usuario ckan
 USER ckan
-
-ENTRYPOINT ["/srv/app/config/entrypoint.sh"]
 
 EXPOSE 5000
 

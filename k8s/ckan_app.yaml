@@ -229,8 +229,6 @@ spec:
   hostPath:
     path: "/var/local/ckan-storage/"
 
-# 2. SOLICITUDES DE ALMACENAMIENTO (PVC)
-
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -262,28 +260,32 @@ spec:
         app: ckan
     spec:
       securityContext:
-        runAsUser: 33
-        fsGroup: 33
+        runAsUser: 900
+        fsGroup: 900
       containers:
       - name: ckan
         image: CKAN/ckan:2.11.4
         imagePullPolicy: IfNotPresent
         securityContext:
-          runAsUser: 33
+            runAsUser: 900
+            allowPrivilegeEscalation: false
         ports:
         - containerPort: 5000
         volumeMounts:           
-            - name: storage-data
-              mountPath: /var/lib/ckan                         
+        - name: storage-data
+          mountPath: /var/lib/ckan/storage # Ruta en la imagen
+          subPath: storage  
         env:
+        - name: CKAN_WEBASSETS_PATH
+          value: "/tmp/webassets"
         - name: CKAN_SITE_URL
           value: "http://ckan:5000"
         - name: CKAN_SQLALCHEMY_URL
-          value: "postgresql://ckan_default:K8#v2$$mP9!Zq*5tX@db-externa:5432/ckan_default?sslmode=disable"
+          value: "postgresql://ckan_default:K8#v2$$mP9!Zq*5tX@db-externa:5432/ckan_default"
         - name: CKAN_DATASTORE_WRITE_URL
           value: "postgresql://ckan_default:K8#v2$$mP9!Zq*5tX@db-externa:5432/datastore_default"
         - name: CKAN_DATASTORE_READ_URL
-          value: "postgresql://datastore_default:K8#v2$$mP9!Zq*5tX@db-externa:5432/datastore_default "  
+          value: "postgresql://datastore_default:K8#v2$$mP9!Zq*5tX@db-externa:5432/datastore_default"  
         - name: CKAN_REDIS_URL
           value: "redis://redis:6379/0"
         - name: CKAN_DATAPUSHER_URL
@@ -297,13 +299,13 @@ spec:
             cpu: "500m"
             memory: "1Gi"
           limits:
-            cpu: "1"        # 1 CPU completo para que no sea lento
-            memory: "3Gi"   # <--- Aumenta esto a 2Gi o al menos 1.5Gi
+            cpu: "1"
+            memory: "3Gi"
       volumes:
-        - name: storage-data
-          persistentVolumeClaim:
-            claimName: ckan-storage-pvc
-        
+      - name: storage-data
+        persistentVolumeClaim:
+          claimName: ckan-storage-pvc     
+
 ---
 apiVersion: v1
 kind: Service
@@ -337,6 +339,4 @@ spec:
           service:
             name: ckan
             port:
-              number: 80	
-              
----
+              number: 80

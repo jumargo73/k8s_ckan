@@ -17,8 +17,7 @@ ckan -c /srv/app/ckan.ini asset build || true
 
 # 4. Permisos de archivos
 echo "Ajustando permisos..."
-chmod -R 775 /var/lib/ckan/webassets || true
-chmod -R 775 /var/lib/ckan/storage || true
+chmod -R 775 /var/lib/ckan || true
 
 # 5. Gestión de Usuario y Token
 echo "Configurando usuario sysadmin..."

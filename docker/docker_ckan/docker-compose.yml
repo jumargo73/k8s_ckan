@@ -7,11 +7,53 @@ networks:
 volumes:
   ckan_storage:
   pip_cache:
-  site_packages:    
+  site_packages: 
+  solr_data:
+  datapusher_data:
     
 services:   
+  solr:
+    image: CKAN/ckan-solr:2.10-solr9
+    command: solr-precreate ckan
+    volumes:
+      - solr_data:/var/solr
+    networks:
+      - ckan-hijo-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://0.0.0.0:8983/solr"]
+      interval: 10s
+      timeout: 5s
+      retries: 5 
+
+  redis:
+    image: CKAN/redis:7
+    networks:
+      - ckan-hijo-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "-e", "QUIT"] 
+      
+  datapusher:
+    networks:
+      - ckan-hijo-net  
+    image: ckan/ckan-base-datapusher:0.0.21    
+    volumes:
+      - datapusher_data:/srv/app/datapusher-src
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 1 bash -c '</dev/tcp/localhost/8800' || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3        
+      
   ckan:
-    image: CKAN/ckan:2.11.4    
+    image: CKAN/ckan:2.11.4  
+    depends_on:      
+      solr:
+        condition: service_healthy
+      redis:
+        condition: service_healthy   
+      datapusher:
+        condition: service_healthy   
     environment:
       - CKAN_SITE_ID
       - CKAN_SECRET_KEY
@@ -40,8 +82,9 @@ services:
     networks:
       - ckan-hijo-net      
     healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:5000/api/3/action/status_show"]
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://ckan:5000/api/3/action/status_show"]
       interval: 30s
       timeout: 10s
       retries: 10
-      start_period: 60s    
+      start_period: 60s       
+  

@@ -1,0 +1,132 @@
+networks:
+  ckan-hijo-net:
+    name: ckan-hijo-net
+    driver: bridge 
+    external: true
+
+volumes:  
+  harvest_storage:
+  harvest_pip_cache:
+  harvest_site_packages:
+  solr_harvest_data:
+    
+services:   
+  solr:
+    image: CKAN/ckan-solr:2.10-solr9
+    command: solr-precreate ckan
+    volumes:
+      - solr_harvest_data:/var/solr
+    networks:
+      - ckan-hijo-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://0.0.0.0:8983/solr"]
+      interval: 10s
+      timeout: 5s
+      retries: 5 
+
+  redis:
+    image: CKAN/redis:7
+    networks:
+      - ckan-hijo-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "-e", "QUIT"]       
+      
+     
+  harvest:
+    image: CKAN/harvest:2.11.4  
+    depends_on:      
+      solr:
+        condition: service_healthy
+      redis:
+        condition: service_healthy   
+    environment:
+      - CKAN_SITE_ID
+      - CKAN_SECRET_KEY
+      - CKAN_SITE_URL
+      - CKAN_SQLALCHEMY_URL
+      - CKAN_BEAKER__SESSION__SECRET
+      - CKAN_API_TOKEN__JWT__ENCODE__SECRET
+      - CKAN_API_TOKEN__JWT__DECODE__SECRET     
+    env_file:
+      - .env       
+    ports:
+      - "5001:6000"
+    volumes:
+      - harvest_storage:/var/lib/ckan
+      - harvest_pip_cache:/root/.cache/pip
+      - harvest_site_packages:/usr/lib/python3.10/site-packages
+    restart: unless-stopped  
+    networks:
+      - ckan-hijo-net      
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://harvest:6000/api/3/action/status_show"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 60s    
+
+
+  worker:
+    networks:
+      - ckan-hijo-net
+    image: CKAN/harvest:2.11.4      
+    command: ckan jobs worker
+    environment:
+      - CKAN_SQLALCHEMY_URL           
+    env_file:
+      - .env 
+    depends_on:
+      harvest:
+        condition: service_healthy
+      redis:
+        condition: service_healthy      
+    restart: unless-stopped  
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://harvest:6000/api/3/action/status_show"]
+      interval: 60s
+      timeout: 10s
+      retries: 3   
+
+  harvest-gather:
+    networks:
+      - ckan-hijo-net
+    image: CKAN/harvest:2.11.4 
+    environment:
+      - CKAN_SQLALCHEMY_URL           
+    env_file:
+      - .env      
+    depends_on:
+      harvest:
+        condition: service_healthy
+      redis:
+        condition: service_healthy  
+    command: ckan -c /srv/app/ckan.ini harvester gather-consumer        
+    restart: unless-stopped  
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://harvest:6000/api/3/action/status_show"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+
+  harvest-fetch:
+    networks:
+      - ckan-hijo-net
+    image: CKAN/harvest:2.11.4  
+    environment:
+      - CKAN_SQLALCHEMY_URL           
+    env_file:
+      - .env 
+    depends_on:
+      harvest:
+        condition: service_healthy
+      redis:
+        condition: service_healthy 
+    command: ckan -c /srv/app/ckan.ini harvester fetch-consumer      
+    restart: unless-stopped  
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://harvest:6000/api/3/action/status_show"]
+      interval: 60s
+      timeout: 10s
+      retries: 3      
+      
+  

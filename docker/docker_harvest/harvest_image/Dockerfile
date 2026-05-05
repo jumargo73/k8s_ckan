@@ -48,6 +48,8 @@ RUN /srv/app/bin/pip install -e ckanext-dcat
 
 WORKDIR /srv/app
 COPY ./deployment  /srv/app/deployment
+COPY ./config/harvest_migrated.py  /srv/app/harvest_migrated.py
+
 COPY ckan.ini   /srv/app/
 
 # Crear el grupo ckan y añadir el usuario existente a él
