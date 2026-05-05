@@ -1,12 +1,14 @@
 from alembic.config import Config
 from alembic import command
 import os
+from flask import current_app
 
 migration_path = "/srv/app/src/ckan/ckanext/ckanplugin/migration/ckan"
+sqlalchemy_url = current_app.config.get('sqlalchemy.url')
 
 cfg = Config(os.path.join(migration_path, "alembic.ini"))
 
 # PON TU URL REAL AQUÍ
-cfg.set_main_option("sqlalchemy.url", "postgresql://ckan_default:K8#v2$mP9!Zq*5tX@docker_postgres-db-1:5432/ckan_default")
+cfg.set_main_option("sqlalchemy.url", sqlalchemy_url)
 
 command.upgrade(cfg, "head")
